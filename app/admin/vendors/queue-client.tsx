@@ -21,7 +21,7 @@ type TabKey = (typeof TABS)[number]["key"];
 
 export type PendingAction = {
   vendor: AdminVendor;
-  action: "approve" | "reject" | "suspend" | "reactivate" | "override";
+  action: "approve" | "reject" | "suspend" | "reactivate" | "override" | "resend-set-password";
 };
 
 const ACTION_META: Record<
@@ -63,6 +63,13 @@ const ACTION_META: Record<
     reasonRequired: true,
     body: (name) =>
       `The Dojah identity check failed for ${name}. Overriding approves the kitchen anyway — only do this after a manual review.`,
+  },
+  "resend-set-password": {
+    title: "Resend set-password link",
+    confirmLabel: "Resend",
+    danger: false,
+    reasonRequired: false,
+    body: (name) => `A new set-password link will be sent to the applicant of ${name}.`,
   },
 };
 
@@ -117,7 +124,9 @@ export function VendorActionDialog({ pending, onClose }: { pending: PendingActio
               ? "Kitchen reactivated"
               : current.action === "suspend"
                 ? "Kitchen suspended"
-                : "Application rejected",
+                : current.action === "resend-set-password"
+                  ? "Set-password link resent"
+                  : "Application rejected",
       );
       onClose();
     } catch (reason) {
@@ -168,6 +177,7 @@ export function VendorActionDialog({ pending, onClose }: { pending: PendingActio
 
 export function VendorRowActions({ vendor, onAct }: { vendor: AdminVendor; onAct: (a: PendingAction) => void }) {
   const failed = vendor.verification.status === "FAILED";
+
   return (
     <span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
       {(vendor.status === "PENDING" || vendor.status === "UNDER_REVIEW" || vendor.status === "REJECTED") && (
@@ -205,6 +215,15 @@ export function VendorRowActions({ vendor, onAct }: { vendor: AdminVendor; onAct
           onClick={() => onAct({ vendor, action: "override" })}
         >
           Override
+        </button>
+      )}
+      {vendor.status === "APPROVED" && !vendor.hasPassword && (
+        <button
+          className="btn secondary btn-sm"
+          type="button"
+          onClick={() => onAct({ vendor, action: "resend-set-password" })}
+        >
+          Resend set-password link
         </button>
       )}
     </span>

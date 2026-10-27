@@ -97,5 +97,5 @@ Point domain to Vercel, then set `SITE_URL` (+ `APP_URL` if the app origin chang
 - [ ] Uploads: Cloudinary configured (generic images break on Vercel otherwise); S3 private bucket + IAM least-privilege for vendor photos.
 - [ ] Admin accounts log in; vendor approval + rider verification + withdrawal approval flows walked through.
 - [ ] `npm run build` green; `/api/health` OK; sitemap/robots reachable.
-- [ ] Rate limiting / abuse controls decided (currently none — see `SECURITY-AND-RISKS.md`).
+- [ ] Rate limiting / abuse controls (in‑memory per-IP buckets on auth/OTP/checkout/partner‑apply/set‑password; see `SECURITY-AND-RISKS.md`).
 - [ ] Owner inputs answered (pricing/commission/hold values, refund policy — see `docs/README.md` confidence section).

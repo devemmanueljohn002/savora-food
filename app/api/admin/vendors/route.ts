@@ -3,6 +3,7 @@ import { ok, toEnvelope } from "@/server/errors";
 import { pageMeta, paging, requireAdminUser } from "@/server/admin";
 import { db } from "@/server/db";
 import { viewUrlFor } from "@/server/storage/photos";
+import { hasUsablePassword } from "@/server/auth/password";
 
 /**
  * Admin vendor approval queue (server-guarded: ADMIN role only).
@@ -99,11 +100,12 @@ export async function GET(request: NextRequest) {
       profile_photo_key: string | null;
       product_count: number;
       order_count: number;
+      password_hash: string;
     }[]>`
       SELECT v.id, v.business_name, v.slug, v.owner_name, v.email, v.phone, v.city, v.state,
              v.status, v.status_reason, v.commission_rate, v.rating_average, v.rating_count,
              v.is_featured, v.created_at, v.profile_photo_key,
-             u.email AS user_email,
+             u.email AS user_email, u.password_hash,
              vv.method AS verification_method, vv.status AS verification_status,
              (
                SELECT c.name FROM vendor_categories vc
@@ -172,6 +174,7 @@ export async function GET(request: NextRequest) {
             orderCount: Number(row.order_count),
             category: row.category,
             photoUrl,
+            hasPassword: hasUsablePassword(row.password_hash),
             verification: {
               method: row.verification_method ?? "BVN",
               status: row.verification_status ?? "NOT_SUBMITTED",

@@ -1033,6 +1033,7 @@ export type AdminVendor = {
   orderCount: number;
   category: string | null;
   photoUrl: string | null;
+  hasPassword: boolean;
   verification: { method: string; status: string };
 };
 
@@ -1093,7 +1094,10 @@ export function getAdminVendor(id: string) {
 }
 
 export type AdminVendorActionInput =
-  | { action: "approve" | "reject" | "suspend" | "reactivate" | "override"; reason?: string }
+  | {
+      action: "approve" | "reject" | "suspend" | "reactivate" | "override" | "resend-set-password";
+      reason?: string;
+    }
   | { status?: string; commissionRate?: number; isFeatured?: boolean };
 
 export function updateAdminVendor(id: string, input: AdminVendorActionInput) {
@@ -2077,6 +2081,33 @@ export function requestPasswordReset(email: string) {
 
 export function resetPassword(input: { token: string; password: string }) {
   return apiSend<null>("/auth/reset-password", "POST", input).then((result) => result.data);
+}
+
+/** Vendor invite: check the link is still valid without burning it. */
+export function validateSetPasswordToken(token: string) {
+  return apiGet<{ email: string }>(`/auth/set-password${queryString({ token })}`).then(
+    (result) => result.data,
+  );
+}
+
+/** Vendor invite: consume the one-time token, set the password and sign in. */
+export function setVendorPassword(input: { token: string; password: string }) {
+  return apiSend<AuthUser>("/auth/set-password", "POST", input).then((result) => ({
+    user: result.data,
+    redirectTo: typeof result.meta?.redirectTo === "string" ? result.meta.redirectTo : undefined,
+  }));
+}
+
+/** Public vendor application form on /partner. */
+export function submitPartnerApplication(input: {
+  name: string;
+  business: string;
+  phone: string;
+  email: string;
+  city: string;
+  food: string;
+}) {
+  return apiSend<null>("/partner/apply", "POST", input).then((result) => result.data);
 }
 
 export function verifyEmail(token: string) {

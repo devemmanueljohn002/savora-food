@@ -7,7 +7,6 @@ import {
   type PaymentConfirmedInput,
   type VendorNewOrderInput,
 } from "./order-emails";
-import { signUnsubscribeToken } from "./unsubscribe";
 
 export type EmailMessage = {
   to: string;
@@ -102,10 +101,20 @@ async function sendViaBrevo(message: EmailMessage, apiKey: string, emailFrom?: s
     }),
   });
 
+  // Always read the body so the Brevo response (messageId) is logged on
+  // success and the provider error text survives on failure.
+  const raw = await res.text().catch(() => "");
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Brevo request failed (${res.status}): ${body}`);
+    console.error(`[email] Brevo request failed (${res.status}): ${raw}`);
+    throw new Error(`Brevo request failed (${res.status}): ${raw}`);
   }
+  let messageId: string | undefined;
+  try {
+    messageId = (JSON.parse(raw) as { messageId?: string }).messageId;
+  } catch {
+    // Non-JSON success body — still log the status below.
+  }
+  console.log(`[email] Brevo accepted message${messageId ? ` ${messageId}` : ""} (${res.status})`);
 }
 
 export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {

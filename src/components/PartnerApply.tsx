@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { CheckCircle2 } from "lucide-react";
+import { submitPartnerApplication } from "@/lib/savora-api";
 
 type Tab = "vendor" | "rider";
 
@@ -14,26 +16,27 @@ type VendorForm = {
   food: string;
 };
 
-type RiderForm = {
-  name: string;
-  phone: string;
-  email: string;
-  city: string;
-  vehicle: string;
-};
-
 const EMPTY_VENDOR: VendorForm = { name: "", business: "", phone: "", email: "", city: "", food: "" };
-const EMPTY_RIDER: RiderForm = { name: "", phone: "", email: "", city: "", vehicle: "" };
 
 export default function PartnerApply() {
   const [tab, setTab] = useState<Tab>("vendor");
   const [vendor, setVendor] = useState<VendorForm>(EMPTY_VENDOR);
-  const [rider, setRider] = useState<RiderForm>(EMPTY_RIDER);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setDone(tab === "vendor" ? "vendor" : "rider");
+    setError("");
+    setBusy(true);
+    try {
+      await submitPartnerApplication(vendor);
+      setDone(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not submit your application.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -46,7 +49,8 @@ export default function PartnerApply() {
           className={tab === "vendor" ? "selected" : undefined}
           onClick={() => {
             setTab("vendor");
-            setDone(null);
+            setDone(false);
+            setError("");
           }}
         >
           Vendor
@@ -58,7 +62,8 @@ export default function PartnerApply() {
           className={tab === "rider" ? "selected" : undefined}
           onClick={() => {
             setTab("rider");
-            setDone(null);
+            setDone(false);
+            setError("");
           }}
         >
           Rider
@@ -70,10 +75,10 @@ export default function PartnerApply() {
           <CheckCircle2 className="part-done-ico" aria-hidden="true" />
           <h3>Application received</h3>
           <p>
-            Thanks, {tab === "vendor" ? vendor.name.split(" ")[0] || "there" : rider.name.split(" ")[0] || "there"}!
-            Our team will review your {tab} application and reach out by email within 2&ndash;3 business days.
+            Thanks, {vendor.name.split(" ")[0] || "there"}! Our team will review your application and reach out by
+            email within 2&ndash;3 business days.
           </p>
-          <button onClick={() => setDone(null)}>Submit another application</button>
+          <button onClick={() => setDone(false)}>Submit another application</button>
         </div>
       ) : tab === "vendor" ? (
         <form className="part-form" onSubmit={submit}>
@@ -105,45 +110,25 @@ export default function PartnerApply() {
             <label htmlFor="vendor-food">What do you cook or bake?</label>
             <textarea id="vendor-food" name="food" rows={3} required value={vendor.food} onChange={(event) => setVendor({ ...vendor, food: event.target.value })} />
           </div>
-          <button className="btn part-submit" type="submit">
-            Submit application
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="btn part-submit" type="submit" disabled={busy}>
+            {busy ? "Submitting..." : "Submit application"}
           </button>
         </form>
       ) : (
-        <form className="part-form" onSubmit={submit}>
-          <div className="part-field">
-            <label htmlFor="rider-name">Full name</label>
-            <input id="rider-name" name="name" required value={rider.name} onChange={(event) => setRider({ ...rider, name: event.target.value })} />
-          </div>
-          <div className="part-grid">
-            <div className="part-field">
-              <label htmlFor="rider-phone">Phone number</label>
-              <input id="rider-phone" name="phone" type="tel" placeholder="0803 000 0000" required value={rider.phone} onChange={(event) => setRider({ ...rider, phone: event.target.value })} />
-            </div>
-            <div className="part-field">
-              <label htmlFor="rider-email">Email</label>
-              <input id="rider-email" name="email" type="email" required value={rider.email} onChange={(event) => setRider({ ...rider, email: event.target.value })} />
-            </div>
-          </div>
-          <div className="part-field">
-            <label htmlFor="rider-city">City</label>
-            <input id="rider-city" name="city" required value={rider.city} onChange={(event) => setRider({ ...rider, city: event.target.value })} />
-          </div>
-          <div className="part-field">
-            <label htmlFor="rider-vehicle">Do you have a motorbike or bicycle?</label>
-            <select id="rider-vehicle" name="vehicle" required value={rider.vehicle} onChange={(event) => setRider({ ...rider, vehicle: event.target.value })}>
-              <option value="" disabled>
-                Select one
-              </option>
-              <option value="Motorbike">Motorbike</option>
-              <option value="Bicycle">Bicycle</option>
-              <option value="Both">Both</option>
-            </select>
-          </div>
-          <button className="btn part-submit" type="submit">
-            Submit application
-          </button>
-        </form>
+        <div className="part-form">
+          <p className="muted">
+            Rider accounts are created through the normal signup flow so we can collect your vehicle and contact
+            details.
+          </p>
+          <Link className="btn part-submit" href="/auth?tab=up&role=rider">
+            Apply as a rider
+          </Link>
+        </div>
       )}
     </div>
   );

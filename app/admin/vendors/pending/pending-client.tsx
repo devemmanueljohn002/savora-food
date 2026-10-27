@@ -39,6 +39,8 @@ function PhotoThumb({ vendor }: { vendor: AdminVendor }) {
  * Pending vendor review queue (real database rows only). Shows every
  * kitchen awaiting a decision with its Dojah BVN/NIN result and profile
  * photo. Approve/Reject write an admin_actions row and email the vendor.
+ * On approve, a set-password link is sent to the applicant.
+ * "Resend set-password link" is available for approved vendors who haven't set a password yet.
  */
 export default function PendingVendorsClient() {
   const [searchInput, setSearchInput] = useState("");

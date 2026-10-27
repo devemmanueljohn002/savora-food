@@ -9,20 +9,37 @@ import { requireS3Config } from "@/server/storage/s3";
 import { getVendorPhotoKey, viewUrlFor } from "@/server/storage/photos";
 import { getVerificationForVendor } from "@/server/vendor-verifications";
 import { sendVendorStatusEmail, type VendorStatusKind } from "@/server/email/vendor-status-emails";
+import {
+  createSetPasswordToken,
+  getUserById,
+  promoteCustomerToVendor,
+} from "@/server/auth/store";
+import { hasUsablePassword } from "@/server/auth/password";
+import { decideVendorApproval } from "@/server/auth/vendor-provisioning";
+import { generateOpaqueToken, hashToken } from "@/server/auth/tokens";
+import { sendSetPasswordEmail } from "@/server/email/set-password-email";
+import { getEnv } from "@/server/env";
 
 /**
  * Admin vendor detail + moderation actions (server-guarded: ADMIN role only).
  *
  * Actions: approve | reject (reason required) | suspend (reason required) |
  * reactivate (reason required) | override (reason required, only when the
- * Dojah check failed). Every action writes an `admin_actions` row, updates
- * vendor status, and emails the vendor via the existing Brevo setup.
+ * Dojah check failed) | resend-set-password (approved vendors only).
+ *
+ * Approve promotes an existing customer account to VENDOR (or keeps an
+ * existing vendor account), then issues a single-use set-password token (48h)
+ * when the account has no usable password. Every action writes an
+ * `admin_actions` row, updates vendor status, and emails the vendor via the
+ * existing Brevo setup.
  * Legacy { status, commissionRate, isFeatured } updates are still accepted
  * for the commission/featured controls.
  */
 
+const MODERATION_ACTIONS = ["approve", "reject", "suspend", "reactivate", "override", "resend-set-password"] as const;
+
 const actionSchema = z.object({
-  action: z.enum(["approve", "reject", "suspend", "reactivate", "override"]),
+  action: z.enum(MODERATION_ACTIONS),
   reason: z.string().trim().max(1000).optional(),
 });
 
@@ -56,6 +73,8 @@ const ACTION_TO_EMAIL: Record<string, VendorStatusKind> = {
   override: "OVERRIDDEN",
 };
 
+const SET_PASSWORD_TTL_HOURS = 48;
+
 export async function GET(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     await requireAdminUser(request);
@@ -80,11 +99,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
       is_featured: boolean;
       created_at: Date;
       user_email: string;
+      password_hash: string;
     }[]>`
       SELECT v.id, v.user_id, v.business_name, v.slug, v.owner_name, v.email, v.phone,
              v.description, v.address, v.city, v.state, v.status, v.status_reason,
              v.commission_rate, v.rating_average, v.rating_count, v.is_featured, v.created_at,
-             u.email AS user_email
+             u.email AS user_email, u.password_hash
       FROM vendors v JOIN users u ON u.id = v.user_id
       WHERE v.id = ${id} LIMIT 1
     `;
@@ -141,6 +161,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
         ratingCount: vendor.rating_count,
         isFeatured: vendor.is_featured,
         createdAt: vendor.created_at,
+        hasPassword: hasUsablePassword(vendor.password_hash),
         photoUrl,
         photoExpiresAt,
         verification: {
@@ -172,6 +193,27 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
   }
 }
 
+/** Issue a fresh single-use set-password token and email the applicant. */
+async function issueSetPasswordLink(input: {
+  userId: string;
+  to: string;
+  businessName: string;
+}): Promise<void> {
+  const rawToken = generateOpaqueToken(32);
+  await createSetPasswordToken({
+    userId: input.userId,
+    tokenHash: hashToken(rawToken),
+    expiresHours: SET_PASSWORD_TTL_HOURS,
+  });
+
+  const setPasswordUrl = `${getEnv().appUrl}/set-password?token=${encodeURIComponent(rawToken)}`;
+  await sendSetPasswordEmail(input.to, {
+    businessName: input.businessName,
+    setPasswordUrl,
+    expiresHours: SET_PASSWORD_TTL_HOURS,
+  });
+}
+
 export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const admin = await requireAdminUser(request);
@@ -186,23 +228,61 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
       business_name: string;
       owner_name: string | null;
       email: string | null;
+      phone: string | null;
       status: string;
       user_email: string;
     }[]>`
-      SELECT v.id, v.user_id, v.business_name, v.owner_name, v.email, v.status,
+      SELECT v.id, v.user_id, v.business_name, v.owner_name, v.email, v.phone, v.status,
              u.email AS user_email
       FROM vendors v JOIN users u ON u.id = v.user_id
       WHERE v.id = ${id} LIMIT 1
     `;
-    const vendor = vendorRows[0];    if (!vendor) throw ApiError.notFound("Vendor not found.");
+    const vendor = vendorRows[0];
+    if (!vendor) throw ApiError.notFound("Vendor not found.");
+
+    const applicantEmail = vendor.email ?? vendor.user_email;
 
     // ── Moderation action flow ──────────────────────────────────────────
     const actionParsed = actionSchema.safeParse(body);
-    if (actionParsed.success && body && typeof body.action === "string") {
+    if (actionParsed.success) {
       const { action, reason } = actionParsed.data;
       const trimmedReason = reason?.trim() ?? "";
 
-      if (["reject", "suspend", "reactivate", "override"].includes(action) && !trimmedReason) {
+      // ── Resend set-password link (approved vendors only) ────────────
+      if (action === "resend-set-password") {
+        if (vendor.status !== "APPROVED") {
+          throw ApiError.validation("Set-password links can only be resent for approved vendors.");
+        }
+        const user = await getUserById(vendor.user_id);
+        if (!user) {
+          throw ApiError.validation("The vendor account no longer exists.");
+        }
+        const decision = decideVendorApproval({ role: user.role, passwordHash: user.password_hash });
+        if (!decision.ok) {
+          throw ApiError.validation(decision.reason);
+        }
+        // Repair legacy rows where an approved vendor still has a customer
+        // role before issuing another invite.
+        if (decision.promote) await promoteCustomerToVendor(user.id);
+        if (!decision.sendSetPassword) {
+          throw ApiError.validation("This vendor has already set a password.");
+        }
+        await issueSetPasswordLink({
+          userId: user.id,
+          to: user.email,
+          businessName: vendor.business_name,
+        });
+        await auditLog({
+          userId: admin.id,
+          action: "vendor.resend_set_password",
+          entityType: "vendor",
+          entityId: id,
+          meta: { email: user.email },
+        });
+        return NextResponse.json(ok({ updated: true, id, status: vendor.status, resent: true }));
+      }
+
+      if (action !== "approve" && !trimmedReason) {
         throw ApiError.validation("A reason is required for this action.");
       }
 
@@ -214,6 +294,31 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
         const verification = await getVerificationForVendor(id);
         if (verification.status !== "FAILED") {
           throw ApiError.validation("Manual override is only available when the Dojah check failed.");
+        }
+      }
+
+      // ── Approval (approve/override) provisions the vendor account ───
+      // The vendor row's user_id is the account of record. Reusing an existing
+      // account by email could attach the vendor to a different person, and
+      // creating a new user here would orphan the existing vendor row.
+      let setPasswordSent = false;
+      if (action === "approve" || action === "override") {
+        const user = await getUserById(vendor.user_id);
+        if (!user) {
+          throw ApiError.validation("The vendor account no longer exists.");
+        }
+        const decision = decideVendorApproval({ role: user.role, passwordHash: user.password_hash });
+        if (!decision.ok) {
+          throw ApiError.validation(decision.reason);
+        }
+        if (decision.promote) await promoteCustomerToVendor(user.id);
+        if (decision.sendSetPassword) {
+          await issueSetPasswordLink({
+            userId: user.id,
+            to: user.email,
+            businessName: vendor.business_name,
+          });
+          setPasswordSent = true;
         }
       }
 
@@ -261,10 +366,11 @@ export async function PATCH(request: NextRequest, ctx: { params: Promise<{ id: s
         data: { vendorId: id, status: nextStatus },
       });
 
-      // Email via the existing Brevo setup (fire-and-forget inside helper).
-      const recipient = vendor.email ?? vendor.user_email;
-      if (recipient) {
-        await sendVendorStatusEmail(recipient, ACTION_TO_EMAIL[action], {
+      // Status notice email via the existing Brevo setup (errors logged
+      // inside). Skipped when the set-password email already announced the
+      // approval — a dashboard link would be useless before a password exists.
+      if (applicantEmail && !setPasswordSent) {
+        await sendVendorStatusEmail(applicantEmail, ACTION_TO_EMAIL[action], {
           businessName: vendor.business_name,
           ownerName: vendor.owner_name,
           reason: trimmedReason || null,

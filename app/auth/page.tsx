@@ -18,6 +18,11 @@ const ROLES: { value: Role; label: string }[] = [
   { value: "rider", label: "Rider" },
 ];
 
+/** Preselect a signup role from links such as /auth?tab=up&role=rider. */
+function roleFromParam(value: string | null): Role {
+  return value === "vendor" || value === "rider" ? value : "customer";
+}
+
 function GoogleMark() {
   // Third-party brand colors live as --google-* tokens in globals.css.
   return (
@@ -45,7 +50,7 @@ function AuthCard() {
   const oauthError = searchParams.get("error") ?? "";
   const notify = useNotify();
   const [tab, setTab] = useState<Tab>(searchParams.get("tab") === "up" ? "up" : "in");
-  const [role, setRole] = useState<Role>("customer");
+  const [role, setRole] = useState<Role>(roleFromParam(searchParams.get("role")));
   const [form, setForm] = useState({ name: "", email: "", phone: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [showSignupPassword, setShowSignupPassword] = useState(false);

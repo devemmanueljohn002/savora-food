@@ -81,12 +81,38 @@ export async function touchLastLogin(userId: string): Promise<void> {
   await db()`UPDATE users SET last_login_at = NOW(), updated_at = NOW() WHERE id = ${userId}`;
 }
 
+export async function createVendorUserWithoutPassword(input: {
+  email: string;
+  phone?: string | null;
+  firstName: string;
+  lastName: string;
+}): Promise<UserRow> {
+  const passwordHash = "";
+  const rows = await db()<UserRow[]>`
+    INSERT INTO users (email, password_hash, first_name, last_name, phone, role, google_sub, referred_by_affiliate_id)
+    VALUES (
+      ${input.email.toLowerCase()},
+      ${passwordHash},
+      ${input.firstName ?? ""},
+      ${input.lastName ?? ""},
+      ${input.phone ?? null},
+      ${"VENDOR"},
+      ${null},
+      ${null}
+    )
+    RETURNING *
+  `;
+  return rows[0];
+}
+
 export async function createVendorProfile(input: {
   userId: string;
   businessName: string;
   ownerName: string;
   phone?: string;
   email?: string;
+  city?: string;
+  description?: string;
 }): Promise<void> {
   const base =
     input.businessName
@@ -107,7 +133,7 @@ export async function createVendorProfile(input: {
     slug = `${base}-${n++}`;
   }
   await db()`
-    INSERT INTO vendors (user_id, business_name, slug, owner_name, phone, email, status)
+    INSERT INTO vendors (user_id, business_name, slug, owner_name, phone, email, city, description, status)
     VALUES (
       ${input.userId},
       ${input.businessName},
@@ -115,6 +141,8 @@ export async function createVendorProfile(input: {
       ${input.ownerName},
       ${input.phone ?? null},
       ${input.email ?? null},
+      ${input.city ?? null},
+      ${input.description ?? null},
       'PENDING'
     )
   `;
@@ -137,6 +165,18 @@ export async function createDeliveryPartnerProfile(input: {
 
 export async function updatePassword(userId: string, passwordHash: string): Promise<void> {
   await db()`UPDATE users SET password_hash = ${passwordHash}, updated_at = NOW() WHERE id = ${userId}`;
+}
+
+/**
+ * Promote an existing customer account to VENDOR after an admin approves
+ * their application. Deliberately scoped to CUSTOMER so admins, riders and
+ * existing vendors can never be silently downgraded or re-roled here.
+ */
+export async function promoteCustomerToVendor(userId: string): Promise<void> {
+  await db()`
+    UPDATE users SET role = 'VENDOR', updated_at = NOW()
+    WHERE id = ${userId} AND role = 'CUSTOMER'
+  `;
 }
 
 export async function createSession(input: {
@@ -365,6 +405,62 @@ export async function consumeEmailVerificationToken(tokenHash: string): Promise<
   const claimed = await db()<{ id: string }[]>`
     UPDATE email_verification_tokens SET used_at = NOW()
     WHERE id = ${row.evt_id} AND used_at IS NULL
+    RETURNING id
+  `;
+  if (!claimed[0]) return undefined;
+
+  const userRows = await db()<UserRow[]>`SELECT * FROM users WHERE id = ${row.user_id} LIMIT 1`;
+  return userRows[0];
+}
+
+export async function createSetPasswordToken(input: {
+  userId: string;
+  tokenHash: string;
+  expiresHours: number;
+}): Promise<void> {
+  const sql = db();
+  // Single live token per user: issuing a new link revokes previously issued
+  // (still unused) ones so old emails cannot be replayed afterwards.
+  await sql`
+    UPDATE set_password_tokens SET used_at = NOW()
+    WHERE user_id = ${input.userId} AND used_at IS NULL
+  `;
+  await sql`
+    INSERT INTO set_password_tokens (user_id, token_hash, expires_at)
+    VALUES (${input.userId}, ${input.tokenHash}, NOW() + make_interval(hours => ${input.expiresHours}))
+  `;
+}
+
+/**
+ * Validate a set-password token WITHOUT consuming it. Used by the GET preview
+ * endpoint so a page refresh does not burn the link; POST consumes it.
+ */
+export async function peekSetPasswordToken(tokenHash: string): Promise<UserRow | undefined> {
+  const rows = await db()<UserRow[]>`
+    SELECT u.* FROM set_password_tokens t
+    JOIN users u ON u.id = t.user_id
+    WHERE t.token_hash = ${tokenHash}
+      AND t.used_at IS NULL
+      AND t.expires_at > NOW()
+    LIMIT 1
+  `;
+  return rows[0];
+}
+
+export async function consumeSetPasswordToken(tokenHash: string): Promise<UserRow | undefined> {
+  const rows = await db()<{ id: string; user_id: string; used_at: Date | null }[]>`
+    SELECT id, user_id, used_at FROM set_password_tokens
+    WHERE token_hash = ${tokenHash}
+      AND used_at IS NULL
+      AND expires_at > NOW()
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) return undefined;
+
+  const claimed = await db()<{ id: string }[]>`
+    UPDATE set_password_tokens SET used_at = NOW()
+    WHERE id = ${row.id} AND used_at IS NULL
     RETURNING id
   `;
   if (!claimed[0]) return undefined;

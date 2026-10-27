@@ -1,6 +1,6 @@
 # API Reference
 
-Conventions: all JSON routes use envelope `ok(data, meta)` / `okMessage()` / `fail()` (`src/server/errors.ts:17-122`). Auth via `savora.access` cookie; guards in `src/server/auth/guard.ts` (`requireSession`, `requireCustomer`, `requireVendor`, `requireAdmin` = ADMIN+SUPER_ADMIN, `requireSuperAdmin`). **Rate limiting: none found** — only the `RATE_LIMITED (429)` code is defined (`errors.ts:23,34`); no middleware/Upstash. No `"use server"` server actions found.
+Conventions: all JSON routes use envelope `ok(data, meta)` / `okMessage()` / `fail()` (`src/server/errors.ts:17-122`). Auth via `savora.access` cookie; guards in `src/server/auth/guard.ts` (`requireSession`, `requireCustomer`, `requireVendor`, `requireAdmin` = ADMIN+SUPER_ADMIN, `requireSuperAdmin`). **Rate limiting:** in-memory per-IP token buckets (`src/server/rate-limit.ts`, `limitByIp`) on search, auth, OTP, checkout, partner-apply and set-password; per-process/best-effort, not distributed. No `"use server"` server actions found.
 
 Inputs/outputs below are from route + SDK reads; fine-grained schemas marked UNVERIFIED where the handler body was not fully read.
 

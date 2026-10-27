@@ -25,6 +25,15 @@ export function hashPassword(plainPassword: string): Promise<string> {
   );
 }
 
+/**
+ * True only for a real password hash. Invite-only accounts use an empty hash
+ * and Google accounts use a `google-oauth$…` placeholder; neither can be used
+ * to sign in with a password, so they must be treated as "no password yet".
+ */
+export function hasUsablePassword(passwordHash: string | null | undefined): boolean {
+  return typeof passwordHash === "string" && passwordHash.startsWith("scrypt$");
+}
+
 export async function verifyPassword(plainPassword: string, passwordHash: string): Promise<boolean> {
   try {
     const parts = passwordHash.split("$");

@@ -9,7 +9,7 @@ import { useNotify } from "@/components/ui/toast";
 import { ApiRequestError, type AdminVendorDetail } from "@/lib/savora-api";
 import { useAdminVendor, useUpdateAdminVendor } from "@/lib/api/hooks";
 
-type ActionKind = "approve" | "reject" | "suspend" | "reactivate" | "override";
+type ActionKind = "approve" | "reject" | "suspend" | "reactivate" | "override" | "resend-set-password";
 
 function VerificationCard({ data }: { data: AdminVendorDetail }) {
   const v = data.verification;
@@ -86,7 +86,7 @@ function ActionModal({
 
   if (!kind) return null;
   const current = kind;
-  const needsReason = current.action !== "approve";
+  const needsReason = current.action !== "approve" && current.action !== "resend-set-password";
   const danger = current.action === "reject" || current.action === "suspend";
   const titles: Record<ActionKind, string> = {
     approve: "Approve kitchen",
@@ -94,6 +94,7 @@ function ActionModal({
     suspend: "Suspend kitchen",
     reactivate: "Reactivate kitchen",
     override: "Override failed check",
+    "resend-set-password": "Resend set-password link",
   };
 
   async function confirm() {
@@ -313,6 +314,15 @@ function Detail({ initial }: { initial: AdminVendorDetail }) {
               onClick={() => setModal({ action: "override", vendorId: data.id })}
             >
               Override failed check
+            </button>
+          )}
+          {data.status === "APPROVED" && !data.hasPassword && (
+            <button
+              className="btn secondary btn-sm"
+              disabled={update.isPending}
+              onClick={() => setModal({ action: "resend-set-password", vendorId: data.id })}
+            >
+              Resend set-password link
             </button>
           )}
           <button className="btn secondary btn-sm" disabled={update.isPending} onClick={() => void toggleFeatured()}>

@@ -4,7 +4,7 @@ Blunt list. Evidence: code reads + commit messages + grep. No filler.
 
 ## Known bugs / weak spots
 
-1. **No rate limiting** (`src/server/errors.ts` defines 429, nothing enforces). Auth, OTP, mail-send, and verify endpoints are exposed.
+1. **Rate limiting** (`src/server/errors.ts` defines 429, but in-memory per-IP token buckets (`src/server/rate-limit.ts`, `limitByIp`) now enforce on auth, OTP, checkout, partner-apply and set-password; best‑effort per‑process, not distributed; Redis/Upstash needed for cross‑instance limits). Auth, mail‑send and verify endpoints remain accessible but are throttled.
 2. **Dead order states.** `CONFIRMED` in `ORDER_STATUSES` but untransitionable (`order-transitions.ts:8-19`); vendor route comments it legacy. Order-status `REFUNDED` has no writer (paid cancels write `CANCELLED` + `payment_status REFUNDED`). Either wire or delete both.
 3. **`payments.status` CHECK vs code mismatch.** Migration CHECK says `PENDING/SUCCESS/FAILED/REFUNDED` (`001_init.sql:322`); app `PAYMENT_STATUSES` says `PENDING/PAID/FAILED/REFUNDED` (`order-types.ts:59`). UNVERIFIED which column each governs — reconcile before touching either.
 4. **Catering has no payment path.** Requests go SUBMITTED→QUOTED→BOOKED with no observed charge; `UNDER_REVIEW`/`ACCEPTED` request states and full quote-state coverage have no writers. Either build catering checkout or label it quote-only.

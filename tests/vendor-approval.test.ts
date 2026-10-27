@@ -1,8 +1,39 @@
 import { describe, expect, it } from "vitest";
 
 import { buildVendorStatusEmail } from "@/server/email/vendor-status-emails";
+import { buildSetPasswordEmail } from "@/server/email/set-password-email";
 
 const APP_URL = "https://savora-food.vercel.app";
+
+describe("vendor set-password email", () => {
+  it("sends a one-time link with the real expiry window", () => {
+    const link = `${APP_URL}/set-password?token=abc123`;
+    const email = buildSetPasswordEmail({
+      businessName: "Mama Test Kitchen",
+      setPasswordUrl: link,
+      expiresHours: 48,
+      appUrl: APP_URL,
+    });
+    expect(email.subject).toContain("Mama Test Kitchen");
+    expect(email.htmlContent).toContain(link);
+    expect(email.textContent).toContain(link);
+    expect(email.htmlContent).toContain("48 hours");
+    expect(email.textContent).toContain("48 hours");
+    expect(email.htmlContent).toContain("finish setting up your kitchen");
+    expect(email.htmlContent).toContain("#FF6500");
+  });
+
+  it("escapes business names in the HTML body", () => {
+    const email = buildSetPasswordEmail({
+      businessName: "<b>Bad</b> Kitchen",
+      setPasswordUrl: `${APP_URL}/set-password?token=abc123`,
+      expiresHours: 48,
+      appUrl: APP_URL,
+    });
+    expect(email.htmlContent).not.toContain("<b>Bad</b> Kitchen");
+    expect(email.htmlContent).toContain("&lt;b&gt;Bad&lt;/b&gt; Kitchen");
+  });
+});
 
 describe("vendor moderation emails", () => {
   it("builds the approval email with a dashboard CTA", () => {
