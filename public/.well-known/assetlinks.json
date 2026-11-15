@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ng.com.savorafood.www.twa",
+      "sha256_cert_fingerprints": [
+        "8B:03:76:B4:E5:90:CF:74:E3:92:6E:70:75:CE:4A:90:7F:17:C8:02:DD:CD:41:22:B1:D6:70:EC:82:81:CD:00"
+      ]
+    }
+  }
+]
