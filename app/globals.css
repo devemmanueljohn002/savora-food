@@ -829,3 +829,39 @@ body{overflow-x:clip}
 .sched-week button,.sched-slots button,.sched-exception button{
   min-height:var(--tap);
 }
+
+/* Rider shell */
+.rider-hdr-bar{justify-content:space-between;min-height:56px}
+.rider-page-head{flex-wrap:wrap;row-gap:10px}
+.rider-page-head h1{overflow-wrap:anywhere}
+.rider-status-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--muted);font-weight:800;font-size:13px;cursor:pointer;flex:none}
+.rider-status-toggle.is-online{color:var(--success);border-color:var(--success-line);background:var(--success-bg)}
+.rider-status-toggle:disabled{opacity:.6;cursor:wait}
+.rider-status-toggle:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.rider-status-track{position:relative;display:inline-block;width:36px;height:20px;border-radius:999px;background:#d8d0c6;transition:background-color .15s;flex:none}
+.rider-status-toggle.is-online .rider-status-track{background:var(--success)}
+.rider-status-knob{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002;transition:transform .15s}
+.rider-status-toggle.is-online .rider-status-knob{transform:translateX(16px)}
+.rider-tabbar .mtab-link{min-height:48px}
+.rider-active-banner{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:39;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:10px 14px;background:var(--orange);color:#fff;border-radius:14px;box-shadow:0 10px 30px #302b2733;font-size:14px}
+.rider-active-banner strong{white-space:nowrap}
+.rider-active-banner:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.rider-stat-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:28px}
+.rider-stat-row .stat{min-width:0;padding:14px 16px}
+.rider-segmented{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin:18px 0;background:#f1ede7;border-radius:12px}
+.rider-segmented button{min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-weight:700;font-size:14px;cursor:pointer}
+.rider-segmented button.selected{background:#fff;color:var(--ink);box-shadow:0 2px 8px #0001}
+.rider-segmented button:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.rider-jobs-head{flex-wrap:wrap}
+.rider-signout{border-color:var(--line)}
+@media(max-width:1023px){
+  .rider-shell{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+  body:has(.rider-active-banner) .rider-shell{padding-bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+}
+@media(min-width:1024px){
+  .rider-active-banner{display:none}
+}
+@media(max-width:520px){
+  .rider-status-toggle{padding:6px 10px}
+  .rider-stat-row .stat b{font-size:18px}
+}

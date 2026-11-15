@@ -28,6 +28,7 @@ import {
 import HeaderSearch from "./HeaderSearch";
 import CartCount from "./CartCount";
 import SignOutButton from "./SignOutButton";
+import RiderHeader from "./RiderHeader";
 import { useCurrentUser, useFavorites } from "@/lib/api/hooks";
 import {
   getAccountRouteForRole,
@@ -64,6 +65,7 @@ function FavoriteCount() {
 export default function Header() {
   const pathname = usePathname();
   const isVendorRoute = isVendorPortalRoute(pathname);
+  const isRiderRoute = pathname.startsWith("/rider");
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
   const drawerId = useId();
@@ -130,7 +132,7 @@ export default function Header() {
     currentUser?.role === "VENDOR"
       ? "/vendor/profile"
       : currentUser?.role === "DELIVERY_PARTNER"
-        ? "/rider/profile"
+        ? "/rider/account"
         : "/account/profile";
   const showConsumerShortcuts = usesConsumerTabs(currentUser?.role);
 
@@ -163,6 +165,8 @@ export default function Header() {
       document.body.style.overflow = previous;
     };
   }, [open, drawerId, close]);
+
+  if (isRiderRoute) return <RiderHeader />;
 
   const renderDrawerRow = ({ label, href, icon: Icon }: NavItem) => {
     const active = isActive(href);

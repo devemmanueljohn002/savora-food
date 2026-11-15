@@ -25,7 +25,7 @@ describe("role route helpers (single source of truth)", () => {
     expect(getAccountRouteForRole(undefined)).toBe("/auth");
     expect(getAccountRouteForRole("CUSTOMER")).toBe("/dashboard");
     expect(getAccountRouteForRole("VENDOR")).toBe("/vendor/dashboard");
-    expect(getAccountRouteForRole("DELIVERY_PARTNER")).toBe("/rider/dashboard");
+    expect(getAccountRouteForRole("DELIVERY_PARTNER")).toBe("/rider/account");
     expect(getAccountRouteForRole("ADMIN")).toBe("/admin/dashboard");
   });
 
@@ -58,7 +58,7 @@ describe("role route helpers (single source of truth)", () => {
   it("routes order shortcuts per role", () => {
     expect(getOrdersRouteForRole("CUSTOMER")).toBe("/dashboard?tab=orders");
     expect(getOrdersRouteForRole("VENDOR")).toBe("/vendor/orders");
-    expect(getOrdersRouteForRole("DELIVERY_PARTNER")).toBe("/rider/dashboard");
+    expect(getOrdersRouteForRole("DELIVERY_PARTNER")).toBe("/rider/jobs");
     expect(getOrdersRouteForRole(undefined)).toBe("/dashboard?tab=orders");
   });
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import {
+  Briefcase,
   CalendarDays,
   ClipboardList,
   Heart,
@@ -13,10 +14,11 @@ import {
   Search,
   ShoppingCart,
   UserRound,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import CartCount from "./CartCount";
-import { useCurrentUser } from "@/lib/api/hooks";
+import { useCurrentUser, useRiderDeliveries, useRiderJobs } from "@/lib/api/hooks";
 import {
   getAccountRouteForRole,
   getHomeRouteForRole,
@@ -32,6 +34,58 @@ type MobileTab = {
   active: boolean;
   badge?: boolean;
 };
+
+
+const RIDER_NAV: { key: string; label: string; href: string; icon: LucideIcon }[] = [
+  { key: "home", label: "Home", href: "/rider/dashboard", icon: Home },
+  { key: "jobs", label: "Jobs", href: "/rider/jobs", icon: Briefcase },
+  { key: "earnings", label: "Earnings", href: "/rider/earnings", icon: Wallet },
+  { key: "account", label: "Account", href: "/rider/account", icon: UserRound },
+];
+
+function RiderTabs() {
+  const pathname = usePathname();
+  const jobs = useRiderJobs();
+  const active = useRiderDeliveries({ active: true });
+  const current = (active.data ?? [])[0] ?? null;
+  const availableCount = jobs.data?.length ?? 0;
+  const onDeliveryScreen =
+    current !== null &&
+    (pathname === `/rider/jobs/${current.id}` || pathname === `/rider/deliveries/${current.id}`);
+
+  return (
+    <>
+      {current && !onDeliveryScreen ? (
+        <Link className="rider-active-banner" href={`/rider/jobs/${current.id}`}>
+          <span>Active delivery</span>
+          <strong>Continue →</strong>
+        </Link>
+      ) : null}
+      <nav className="mtab rider-tabbar" aria-label="Rider navigation">
+        {RIDER_NAV.map(({ key, label, href, icon: Icon }) => {
+          const activeTab =
+            key === "home" ? pathname === "/rider/dashboard" : pathname.startsWith(href);
+          return (
+            <Link
+              key={key}
+              href={href}
+              className={activeTab ? "mtab-link active" : "mtab-link"}
+              aria-current={activeTab ? "page" : undefined}
+            >
+              <span className="mtab-ico-wrap">
+                <Icon className="mtab-ico" aria-hidden="true" />
+                {key === "jobs" && availableCount > 0 ? (
+                  <span className="hdr-badge">{availableCount}</span>
+                ) : null}
+              </span>
+              <span className="mtab-label">{label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </>
+  );
+}
 
 /**
  * Fixed bottom tab bar for mobile (Lovable-style). Hidden on desktop where
@@ -50,6 +104,10 @@ function MobileTabs() {
   const accountHref = getAccountRouteForRole(role);
   const homeHref = isLoading ? "/" : getHomeRouteForRole(role ?? undefined);
   const dashboardTab = pathname === "/dashboard" ? (searchParams.get("tab") ?? "overview") : null;
+
+  if (pathname.startsWith("/rider") || role === "DELIVERY_PARTNER") {
+    return <RiderTabs />;
+  }
 
   if (isVendorPortalRoute(pathname)) {
     const vendorTabs: MobileTab[] = [

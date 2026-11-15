@@ -52,6 +52,7 @@ export function getPostLoginRouteForRole(role?: string | null): string {
 export function getAccountRouteForRole(role?: string | null): string {
   if (!role) return "/auth";
   if (role === "CUSTOMER") return "/dashboard";
+  if (role === "DELIVERY_PARTNER") return "/rider/account";
   return getHomeRouteForRole(role);
 }
 
@@ -85,7 +86,7 @@ export function isVendorPortalRoute(pathname?: string | null): boolean {
 /** Orders destination for footer/drawer shortcuts. */
 export function getOrdersRouteForRole(role?: string | null): string {
   if (role === "VENDOR") return "/vendor/orders";
-  if (role === "DELIVERY_PARTNER") return "/rider/dashboard";
+  if (role === "DELIVERY_PARTNER") return "/rider/jobs";
   if (role === "ADMIN") return "/admin/dashboard";
   if (role === "SUPER_ADMIN") return "/super-admin/dashboard";
   return "/dashboard?tab=orders";
