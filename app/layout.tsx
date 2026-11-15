@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
+import WhatsAppButton from "@/components/WhatsAppButton";
 import { absoluteUrl, siteUrl } from "@/lib/site-url";
 import PWARegister from "./PWARegister";
 
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <PWARegister />
         <Providers>{children}</Providers>
+        <WhatsAppButton />
       </body>
     </html>
   );
