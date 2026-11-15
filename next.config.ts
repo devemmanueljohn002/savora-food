@@ -43,6 +43,20 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // The service worker must always be revalidated so a fixed SW is picked
+        // up immediately; Service-Worker-Allowed keeps its scope at "/".
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        // Manifest changes must be visible to the install/PWA Builder checks.
+        source: "/manifest.webmanifest",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
     ];
   },
 };

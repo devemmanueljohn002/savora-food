@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { absoluteUrl, siteUrl } from "@/lib/site-url";
+import PWARegister from "./PWARegister";
 
 const SITE_NAME = "Savora Food";
 const DEFAULT_DESCRIPTION =
@@ -16,7 +17,11 @@ export const metadata: Metadata = {
   },
   description: DEFAULT_DESCRIPTION,
   icons: {
-    icon: "/favicon.png",
+    icon: [
+      { url: "/favicon.png", sizes: "64x64", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   themeColor: "#ff6500",
   openGraph: {
@@ -38,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <PWARegister />
         <Providers>{children}</Providers>
       </body>
     </html>
