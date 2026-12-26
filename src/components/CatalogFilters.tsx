@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -11,6 +11,7 @@ export type FilterValues = {
   vendorId?: string;
   maxPrice?: number;
   minRating?: number;
+  availability?: string;
 };
 
 export type CategoryOption = { value: string; label: string };
@@ -25,6 +26,7 @@ type CatalogFiltersProps = {
   searchPlaceholder?: string;
   categories?: CategoryOption[];
   categoryPlaceholder?: string;
+  showAvailabilityFilter?: boolean;
 };
 
 const DEFAULT_SORTS: SortOption[] = [
@@ -43,20 +45,25 @@ export default function CatalogFilters({
   searchPlaceholder = "Search meals, cakes, vendors...",
   categories,
   categoryPlaceholder = "All categories",
+  showAvailabilityFilter = false,
 }: CatalogFiltersProps) {
   const router = useRouter();
   const [q, setQ] = useState(current.q ?? "");
   const [city, setCity] = useState(current.city ?? "");
   const [category, setCategory] = useState(current.category ?? "");
   const [sort, setSort] = useState(current.sort ?? "");
+  const [availability, setAvailability] = useState(current.availability ?? "");
 
   function apply(next: FilterValues) {
-    const merged = { q, city, category, sort, ...next };
+    const merged = { q, city, category, sort, availability, ...next };
     const params = new URLSearchParams();
     if (merged.q) params.set("q", merged.q);
     if (merged.city) params.set("city", merged.city);
     if (merged.category) params.set("category", merged.category);
     if (merged.sort) params.set("sort", merged.sort);
+    if (merged.availability && merged.availability !== "all") {
+      params.set("availability", merged.availability);
+    }
     const query = params.toString();
     router.push(query ? `${basePath}?${query}` : basePath);
   }
@@ -67,7 +74,7 @@ export default function CatalogFilters({
   }
 
   return (
-    <form className="vfilt-row" onSubmit={submit}>
+    <form className={showAvailabilityFilter ? "vfilt-row vfilt-row-wide" : "vfilt-row"} onSubmit={submit}>
       <input
         className="vfilt-input"
         placeholder={searchPlaceholder}
@@ -109,10 +116,24 @@ export default function CatalogFilters({
           ))}
         </select>
       ) : null}
+      {showAvailabilityFilter ? (
+        <select
+          className="vfilt-input"
+          value={availability}
+          aria-label="Filter by availability"
+          onChange={(event) => {
+            setAvailability(event.target.value);
+            apply({ availability: event.target.value });
+          }}
+        >
+          <option value="">All available items</option>
+          <option value="open">Open kitchens only</option>
+        </select>
+      ) : null}
       <select
         className="vfilt-input"
         value={sort}
-        aria-label="Sort vendors"
+        aria-label="Sort results"
         onChange={(event) => {
           setSort(event.target.value);
           apply({ sort: event.target.value });

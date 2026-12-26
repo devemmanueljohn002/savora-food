@@ -1,29 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Bike, Search, ShieldCheck, Star, Timer } from "lucide-react";
+import { Bike, ShieldCheck, Star, Timer } from "lucide-react";
 import { useCurrentUser } from "@/lib/api/hooks";
+import HeaderSearch from "./HeaderSearch";
 
 const HERO_IMAGE =
   "https://images.unsplash.com/photo-1555244162-803834f70033?auto=format&fit=crop&w=1600&q=85";
 
 function HeroSearch() {
   return (
-    <form className="hero-search" action="/search" method="get" role="search">
-      <div className="hero-search-field">
-        <Search className="hero-search-icon" aria-hidden="true" />
-        <input
-          className="hero-search-input"
-          type="search"
-          name="q"
-          placeholder="Search jollof, cakes, small chops, vendors…"
-          aria-label="Search food and vendors"
-        />
-      </div>
-      <button className="hero-search-btn" type="submit">
-        Find Food <ArrowRight className="hero-search-btn-ico" aria-hidden="true" />
-      </button>
-    </form>
+    <HeaderSearch
+      variant="hero"
+      placeholder="Search jollof, cakes, small chops, vendors…"
+      ariaLabel="Search food and vendors"
+    />
   );
 }
 

@@ -102,7 +102,7 @@ export type Paginated<T> = {
   totalPages: number;
 };
 
-export type ProductSort = "newest" | "rating" | "popular" | "price_asc" | "price_desc";
+export type ProductSort = "relevance" | "newest" | "rating" | "popular" | "price_asc" | "price_desc";
 export type VendorSort = "rating" | "popular" | "name";
 
 export type ListProductsInput = {
@@ -117,6 +117,7 @@ export type ListProductsInput = {
   featured?: boolean;
   maxPrice?: number;
   minRating?: number;
+  openOnly?: boolean;
 };
 
 export type ProductTypeFacets = {

@@ -6,6 +6,13 @@ import { NextResponse } from "next/server";
  * brute-force scans without adding infrastructure. Writes/auth are unaffected.
  */
 const buckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_BUCKETS_BEFORE_PRUNE = 2_000;
+
+function pruneExpiredBuckets(now: number): void {
+  for (const [key, entry] of buckets) {
+    if (entry.resetAt <= now) buckets.delete(key);
+  }
+}
 
 export function searchRateLimitKey(request: Request): string {
   return `search:${clientIp(request)}`;
@@ -13,6 +20,7 @@ export function searchRateLimitKey(request: Request): string {
 
 export function checkRateLimit(key: string, limit = 60, windowMs = 60_000): { ok: boolean; retryAfter: number } {
   const now = Date.now();
+  if (buckets.size >= MAX_BUCKETS_BEFORE_PRUNE) pruneExpiredBuckets(now);
   const entry = buckets.get(key);
   if (!entry || entry.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });

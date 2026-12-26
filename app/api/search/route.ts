@@ -8,6 +8,9 @@ import {
   listProducts,
   listVendors,
 } from "@/server/queries/catalog";
+import type { ProductSort, VendorSort } from "@/lib/catalog-types";
+
+const productSorts = ["relevance", "newest", "rating", "popular", "price_asc", "price_desc"] as const;
 
 const querySchema = z.object({
   q: z.string().trim().min(1).max(120),
@@ -15,12 +18,15 @@ const querySchema = z.object({
   category: z.string().trim().min(1).max(120).optional(),
   maxPrice: z.coerce.number().positive().optional(),
   minRating: z.coerce.number().min(0).max(5).optional(),
+  sort: z.enum(productSorts).optional(),
+  availability: z.enum(["all", "open"]).optional(),
+  page: z.coerce.number().int().positive().max(200).optional(),
   limit: z.coerce.number().int().positive().max(24).optional(),
 });
 
 /**
  * Single search endpoint across products, vendors, categories and catering
- * packages. All queries are parameterized in catalog.ts; only verified /
+ * packages. All queries are parameterized in catalog.ts; only approved /
  * active / available rows are returned by those helpers.
  */
 export async function GET(request: NextRequest) {
@@ -31,12 +37,26 @@ export async function GET(request: NextRequest) {
     if (!parsed.success) {
       throw ApiError.validation("Invalid search query.", parsed.error.flatten().fieldErrors);
     }
-    const { q, city, category, maxPrice, minRating, limit } = parsed.data;
+    const { q, city, category, maxPrice, minRating, sort, availability, page, limit } = parsed.data;
     const perType = Math.min(limit ?? 6, 24);
+    const currentPage = page ?? 1;
+    const openOnly = availability === "open";
+    const vendorSort: VendorSort | undefined =
+      sort === "rating" || sort === "popular" ? sort : undefined;
 
     const [products, vendors, categories, catering] = await Promise.all([
-      listProducts({ search: q, city, category, maxPrice, minRating, page: 1, limit: perType }),
-      listVendors({ search: q, city, category, minRating, page: 1, limit: perType }),
+      listProducts({
+        search: q,
+        city,
+        category,
+        maxPrice,
+        minRating,
+        sort: (sort ?? "relevance") as ProductSort,
+        openOnly,
+        page: currentPage,
+        limit: perType,
+      }),
+      listVendors({ search: q, city, category, minRating, sort: vendorSort, page: 1, limit: perType }),
       listCategories(q),
       listCateringPackages(perType, { search: q, city }),
     ]);
@@ -46,8 +66,12 @@ export async function GET(request: NextRequest) {
         { products: products.items, vendors: vendors.items, categories, catering },
         {
           q,
+          page: products.page,
+          pageSize: products.pageSize,
+          totalPages: products.totalPages,
           productTotal: products.total,
           vendorTotal: vendors.total,
+          categoryTotal: categories.length,
         },
       ),
     );

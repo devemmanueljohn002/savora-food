@@ -20,7 +20,7 @@ Blunt list. Evidence: code reads + commit messages + grep. No filler.
 ## Half-built / fake (IN-APP ONLY or PARTIAL)
 
 - NIN/BVN verification: **does not exist** (zero `nin|bvn|kyc` hits). Any UI/marketing claiming it is false.
-- Suggestions/autocomplete: **does not exist** (zero `suggest` hits); header search is a plain `?q=` push.
+- Suggestions/autocomplete: **implemented** (`GET /api/search/suggest`, `POST /api/search/events`, `030_search_analytics.sql`, `HeaderSearch.tsx` reused in header & hero, upgraded `/search`).
 - Global minimum order: **none found** (only catering `minimum_guests`).
 - Targeted single-rider offers: **removed** (`b0d7747`, `be8db17`); leftover references should be deleted if any remain (UNVERIFIED residue).
 - `CONFIRMED` status badge in track UI may render for old rows that can never be produced again (UNVERIFIED rows exist).
