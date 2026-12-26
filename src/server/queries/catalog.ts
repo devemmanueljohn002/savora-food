@@ -1,5 +1,6 @@
 import { db } from "../db";
 import { getAvailabilityMap } from "../availability";
+import { escapeLikePattern, normalizeSearchQuery } from "./search";
 import type {
   CatalogCategory,
   CatalogLocation,
@@ -175,17 +176,22 @@ const PRODUCT_SELECT = (sql: ReturnType<typeof db>) => sql`
   c.id AS category_id, c.name AS category_name, c.slug AS category_slug
 `;
 
-const PRODUCT_SORT_SQL: Record<ProductSort, string> = {
+const PRODUCT_SORT_SQL: Record<Exclude<ProductSort, "relevance" | "popular">, string> = {
   newest: "p.created_at DESC",
   rating: "p.rating_average DESC, p.rating_count DESC",
-  popular: "p.rating_count DESC, p.rating_average DESC",
-  price_asc: "p.price ASC",
-  price_desc: "p.price DESC",
+  price_asc: "p.price ASC, p.created_at DESC",
+  price_desc: "p.price DESC, p.created_at DESC",
 };
 
 export async function listProducts(input: ListProductsInput = {}): Promise<Paginated<CatalogProduct>> {
   const sql = db();
   const { page, limit, offset } = normalizePage(input.page, input.limit);
+
+  const normalizedSearch = input.search ? normalizeSearchQuery(input.search) : "";
+  const searchLower = normalizedSearch.toLowerCase();
+  const searchEscaped = searchLower ? escapeLikePattern(searchLower) : "";
+  const searchLike = searchEscaped ? `%${searchEscaped}%` : "";
+  const searchPrefix = searchEscaped ? `${searchEscaped}%` : "";
 
   const conditions = [
     sql`p.is_active = TRUE`,
@@ -199,22 +205,89 @@ export async function listProducts(input: ListProductsInput = {}): Promise<Pagin
   if (input.featured) conditions.push(sql`p.is_featured = TRUE`);
   if (input.maxPrice != null) conditions.push(sql`p.price <= ${input.maxPrice}`);
   if (input.minRating != null) conditions.push(sql`p.rating_average >= ${input.minRating}`);
-  if (input.city) conditions.push(sql`v.city ILIKE ${"%" + input.city + "%"}`);
-  if (input.search) {
-    const term = "%" + input.search.slice(0, 120) + "%";
-    conditions.push(sql`(p.name ILIKE ${term} OR p.short_description ILIKE ${term} OR p.description ILIKE ${term})`);
+  if (input.city) {
+    const cityTerm = `%${escapeLikePattern(normalizeSearchQuery(input.city).toLowerCase())}%`;
+    conditions.push(sql`lower(coalesce(v.city, '')) LIKE ${cityTerm} ESCAPE '\\'`);
+  }
+  if (normalizedSearch) {
+    conditions.push(sql`(
+      lower(p.name) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(coalesce(p.short_description, '')) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(coalesce(p.description, '')) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(v.business_name) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(coalesce(c.name, '')) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(coalesce(c.slug, '')) LIKE ${searchLike} ESCAPE '\\'
+      OR to_tsvector('english', coalesce(p.name, '') || ' ' || coalesce(p.short_description, '') || ' ' || coalesce(p.description, ''))
+         @@ plainto_tsquery('english', ${normalizedSearch})
+    )`);
   }
 
   const where = conditions.reduce((acc, condition) => sql`${acc} AND ${condition}`);
-  const orderBy = PRODUCT_SORT_SQL[input.sort ?? "newest"] ?? PRODUCT_SORT_SQL.newest;
+  const effectiveSort: ProductSort = input.sort ?? (normalizedSearch ? "relevance" : "newest");
+
+  const orderClause =
+    effectiveSort === "relevance" && normalizedSearch
+      ? sql`
+          CASE
+            WHEN lower(p.name) = ${searchLower} THEN 100
+            WHEN lower(v.business_name) = ${searchLower} THEN 90
+            WHEN lower(p.name) LIKE ${searchPrefix} ESCAPE '\\' THEN 80
+            WHEN lower(p.name) LIKE ${searchLike} ESCAPE '\\' THEN 65
+            WHEN lower(coalesce(c.name, '')) LIKE ${searchLike} ESCAPE '\\'
+              OR lower(coalesce(c.slug, '')) LIKE ${searchLike} ESCAPE '\\' THEN 50
+            WHEN lower(v.business_name) LIKE ${searchLike} ESCAPE '\\' THEN 40
+            ELSE 25
+          END DESC,
+          COALESCE(os.sold_qty, 0) DESC,
+          p.is_featured DESC,
+          p.rating_average DESC,
+          p.rating_count DESC,
+          p.created_at DESC
+        `
+      : effectiveSort === "popular"
+        ? sql`COALESCE(os.sold_qty, 0) DESC, p.rating_count DESC, p.rating_average DESC, p.created_at DESC`
+        : sql`${sql.unsafe(PRODUCT_SORT_SQL[effectiveSort === "relevance" ? "newest" : effectiveSort] ?? PRODUCT_SORT_SQL.newest)}`;
+
+  const needsOrderStats = effectiveSort === "popular" || (effectiveSort === "relevance" && Boolean(normalizedSearch));
+  const orderStatsJoin = needsOrderStats
+    ? sql`
+        LEFT JOIN (
+          SELECT oi.product_id, SUM(oi.quantity)::integer AS sold_qty
+          FROM order_items oi
+          JOIN orders o ON o.id = oi.order_id
+          WHERE o.status = 'DELIVERED' AND oi.product_id IS NOT NULL
+          GROUP BY oi.product_id
+        ) os ON os.product_id = p.id
+      `
+    : sql``;
+
+  if (input.openOnly) {
+    // Schedule availability is computed dynamically (override > exception > weekly),
+    // so filter after overlaying availability to keep totals and pages accurate.
+    const rows = await sql<ProductRow[]>`
+      SELECT ${PRODUCT_SELECT(sql)}
+      FROM products p
+      JOIN vendors v ON v.id = p.vendor_id
+      LEFT JOIN categories c ON c.id = p.category_id
+      ${orderStatsJoin}
+      WHERE ${where}
+      ORDER BY ${orderClause}
+      LIMIT 300
+    `;
+    const withOpen = await withProductAvailability(rows.map(mapProduct));
+    const openItems = withOpen.filter((item) => item.vendorOpen !== false);
+    const total = openItems.length;
+    return paginated(openItems.slice(offset, offset + limit), total, page, limit);
+  }
 
   const rows = await sql<ProductRow[]>`
     SELECT ${PRODUCT_SELECT(sql)}, COUNT(*) OVER() AS total_count
     FROM products p
     JOIN vendors v ON v.id = p.vendor_id
     LEFT JOIN categories c ON c.id = p.category_id
+    ${orderStatsJoin}
     WHERE ${where}
-    ORDER BY ${sql.unsafe(orderBy)}
+    ORDER BY ${orderClause}
     LIMIT ${limit} OFFSET ${offset}
   `;
 
@@ -279,12 +352,27 @@ export async function listProductReviews(productId: string, limit = 20): Promise
 
 export async function listCategories(search?: string): Promise<CatalogCategory[]> {
   const sql = db();
-  if (search?.trim()) {
-    const term = "%" + search.trim().slice(0, 120) + "%";
+  const normalized = search ? normalizeSearchQuery(search) : "";
+  if (normalized) {
+    const qLower = normalized.toLowerCase();
+    const escaped = escapeLikePattern(qLower);
+    const term = `%${escaped}%`;
+    const prefix = `${escaped}%`;
     return sql<CatalogCategory[]>`
       SELECT id, name, slug FROM categories
-      WHERE is_active = TRUE AND (name ILIKE ${term} OR slug ILIKE ${term})
-      ORDER BY sort_order ASC, name ASC
+      WHERE is_active = TRUE
+        AND (
+          lower(name) LIKE ${term} ESCAPE '\\'
+          OR lower(slug) LIKE ${term} ESCAPE '\\'
+        )
+      ORDER BY
+        CASE
+          WHEN lower(name) = ${qLower} OR lower(slug) = ${qLower} THEN 100
+          WHEN lower(name) LIKE ${prefix} ESCAPE '\\' OR lower(slug) LIKE ${prefix} ESCAPE '\\' THEN 80
+          ELSE 50
+        END DESC,
+        sort_order ASC,
+        name ASC
     `;
   }
   return sql<CatalogCategory[]>`
@@ -359,12 +447,34 @@ export async function listVendors(input: ListVendorsInput = {}): Promise<Paginat
   const sql = db();
   const { page, limit, offset } = normalizePage(input.page, input.limit);
 
+  const normalizedSearch = input.search ? normalizeSearchQuery(input.search) : "";
+  const searchLower = normalizedSearch.toLowerCase();
+  const searchEscaped = searchLower ? escapeLikePattern(searchLower) : "";
+  const searchLike = searchEscaped ? `%${searchEscaped}%` : "";
+  const searchPrefix = searchEscaped ? `${searchEscaped}%` : "";
+
   const conditions = [sql`v.status = 'APPROVED'`];
   if (input.featured) conditions.push(sql`v.is_featured = TRUE`);
-  if (input.city) conditions.push(sql`v.city ILIKE ${"%" + input.city + "%"}`);
-  if (input.search) {
-    const term = "%" + input.search.slice(0, 120) + "%";
-    conditions.push(sql`(v.business_name ILIKE ${term} OR v.description ILIKE ${term})`);
+  if (input.city) {
+    const cityTerm = `%${escapeLikePattern(normalizeSearchQuery(input.city).toLowerCase())}%`;
+    conditions.push(sql`lower(coalesce(v.city, '')) LIKE ${cityTerm} ESCAPE '\\'`);
+  }
+  if (normalizedSearch) {
+    conditions.push(sql`(
+      lower(v.business_name) LIKE ${searchLike} ESCAPE '\\'
+      OR lower(coalesce(v.description, '')) LIKE ${searchLike} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1
+        FROM vendor_categories vc2
+        JOIN categories c2 ON c2.id = vc2.category_id
+        WHERE vc2.vendor_id = v.id
+          AND c2.is_active = TRUE
+          AND (
+            lower(c2.name) LIKE ${searchLike} ESCAPE '\\'
+            OR lower(c2.slug) LIKE ${searchLike} ESCAPE '\\'
+          )
+      )
+    )`);
   }
   if (input.category) conditions.push(sql`c.slug = ${input.category}`);
   if (input.minRating != null) {
@@ -375,7 +485,21 @@ export async function listVendors(input: ListVendorsInput = {}): Promise<Paginat
   }
 
   const where = conditions.reduce((acc, condition) => sql`${acc} AND ${condition}`);
-  const orderBy = VENDOR_SORT_SQL[input.sort ?? "rating"] ?? VENDOR_SORT_SQL.rating;
+  const orderClause =
+    normalizedSearch && !input.sort
+      ? sql`
+          CASE
+            WHEN lower(v.business_name) = ${searchLower} THEN 100
+            WHEN lower(v.business_name) LIKE ${searchPrefix} ESCAPE '\\' THEN 85
+            WHEN lower(v.business_name) LIKE ${searchLike} ESCAPE '\\' THEN 70
+            ELSE 40
+          END DESC,
+          v.is_featured DESC,
+          rating_count DESC,
+          rating_average DESC,
+          v.business_name ASC
+        `
+      : sql`${sql.unsafe(VENDOR_SORT_SQL[input.sort ?? "rating"] ?? VENDOR_SORT_SQL.rating)}`;
 
   const rows = await sql<VendorRow[]>`
     SELECT
@@ -396,7 +520,7 @@ export async function listVendors(input: ListVendorsInput = {}): Promise<Paginat
     LEFT JOIN categories c ON c.id = vc.category_id
     WHERE ${where}
     GROUP BY v.id
-    ORDER BY ${sql.unsafe(orderBy)}
+    ORDER BY ${orderClause}
     LIMIT ${limit} OFFSET ${offset}
   `;
 
@@ -459,8 +583,10 @@ export async function listCateringPackages(
 ): Promise<CateringPackage[]> {
   const sql = db();
   const safeLimit = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
-  const searchTerm = input.search?.trim() ? "%" + input.search.trim().slice(0, 120) + "%" : null;
-  const cityTerm = input.city?.trim() ? "%" + input.city.trim().slice(0, 120) + "%" : null;
+  const searchNormalized = input.search ? normalizeSearchQuery(input.search) : "";
+  const searchTerm = searchNormalized ? `%${escapeLikePattern(searchNormalized.toLowerCase())}%` : null;
+  const cityNormalized = input.city ? normalizeSearchQuery(input.city) : "";
+  const cityTerm = cityNormalized ? `%${escapeLikePattern(cityNormalized.toLowerCase())}%` : null;
   const rows = await sql<
     {
       id: string;
@@ -484,8 +610,8 @@ export async function listCateringPackages(
     FROM catering_packages cp
     JOIN vendors v ON v.id = cp.vendor_id
     WHERE cp.is_active = TRUE AND v.status = 'APPROVED'
-      ${searchTerm ? sql`AND (cp.title ILIKE ${searchTerm} OR cp.description ILIKE ${searchTerm})` : sql``}
-      ${cityTerm ? sql`AND v.city ILIKE ${cityTerm}` : sql``}
+      ${searchTerm ? sql`AND (lower(cp.title) LIKE ${searchTerm} ESCAPE '\\' OR lower(coalesce(cp.description, '')) LIKE ${searchTerm} ESCAPE '\\')` : sql``}
+      ${cityTerm ? sql`AND lower(coalesce(v.city, '')) LIKE ${cityTerm} ESCAPE '\\'` : sql``}
     ORDER BY cp.created_at DESC
     LIMIT ${safeLimit}
   `;

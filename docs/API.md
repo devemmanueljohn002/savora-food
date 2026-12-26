@@ -10,6 +10,9 @@ Inputs/outputs below are from route + SDK reads; fine-grained schemas marked UNV
 |---|---|---|
 | `GET /api/health` | — | liveness (added `4e173d7`) |
 | `GET /api/categories`, `GET /api/locations` | — | storefront facets |
+| `GET /api/search` | `?q&city&category&sort&availability&maxPrice&minRating&page&limit` | relevance-ranked products, approved vendors, categories & catering |
+| `GET /api/search/suggest` | `?q&city&limit&popular` | autocomplete suggestions (min 2 chars) + real popular searches when empty |
+| `POST /api/search/events` | `{eventType, query, resultCount?, targetType?, targetId?, city?}` | privacy-safe search analytics (202 Accepted; no PII/keystrokes) |
 | `GET /api/products`, `GET /api/products/[slug]`, `GET /api/products/[slug]/reviews` | filters (q/city/sort/…); slug | catalog lists; reviews list (limit ≤50) |
 | `GET /api/vendors`, `GET /api/vendors/[slug]`, `GET /api/vendors/[slug]/products` | search/city/category/sort/page | vendor lists/detail/products |
 | `GET /api/catering/packages?limit≤48` | — | active packages |
